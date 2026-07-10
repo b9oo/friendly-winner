@@ -1,0 +1,507 @@
+# Geometry Dash World: Persistent Audio Edition
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geometry Dash World - Persistent Audio</title>
+    <style>
+        :root {
+            --gd-blue: #0088ff;
+            --gd-green: #22ff22;
+            --gd-bg: #050505;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: var(--gd-bg);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+
+        #game-container {
+            position: relative;
+            width: 100vw; height: 100vh;
+            max-width: 1200px; max-height: 675px;
+            box-shadow: 0 0 50px rgba(0, 136, 255, 0.3);
+            background: #000; overflow: hidden;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; color: white;
+            text-align: center; z-index: 10;
+        }
+
+        .menu {
+            pointer-events: auto; background: rgba(0, 0, 0, 0.92);
+
+            padding: 30px; border: 3px solid var(--gd-blue);
+            border-radius: 15px; box-shadow: 0 0 30px rgba(0, 136, 255, 0.5);
+        }
+
+        #audio-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.98); z-index: 100;
+            display: flex; flex-direction: column; justify-content: center;
+            align-items: center; pointer-events: auto;
+        }
+
+        #diagnostic-panel {
+            position: absolute; bottom: 20px; right: 20px;
+            background: rgba(0,0,0,0.85); border: 1px solid var(--gd-blue);
+            padding: 10px; border-radius: 8px; pointer-events: auto;
+            z-index: 50; width: 180px;
+        }
+
+        #visualizer { width: 100%; height: 35px; background: #111; margin-bottom: 5px; }
+
+
+        .label { font-size: 9px; color: var(--gd-blue); text-transform: uppercase; }
+
+        h1 { margin: 0 0 20px 0; font-size: 2.2rem; color: var(--gd-blue); text-shadow: 0 0 10px var(--gd-blue); }
+
+        .level-select { display: flex; gap: 12px; justify-content: center; margin-bottom: 15px; }
+
+        .level-card {
+            background: #111; border: 2px solid #444;
+            padding: 12px; width: 140px; cursor: pointer; transition: 0.2s;
+            position: relative;
+        }
+
+        .level-card:hover { border-color: var(--gd-blue); transform: scale(1.05); }
+
+        .saved-badge {
+            position: absolute; top: -5px; right: -5px;
+            background: var(--gd-green); color: black;
+            font-size: 8px; padding: 2px 5px; border-radius: 10px;
+            font-weight: bold; display: none;
+
+        }
+
+        .btn {
+            background: var(--gd-blue); color: white; border: none;
+            padding: 10px 25px; font-size: 1rem; border-radius: 5px;
+            cursor: pointer; font-weight: bold; margin: 5px;
+        }
+
+        .upload-btn { background: #444; font-size: 10px; padding: 5px 10px; }
+
+        #hud {
+            position: absolute; top: 15px; width: 100%; display: flex;
+            justify-content: center; z-index: 5;
+        }
+
+        .progress-bar { width: 70%; height: 8px; background: rgba(255,255,255,0.1); border: 1px solid #fff; }
+        #progress-fill { height: 100%; background: var(--gd-green); width: 0%; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+
+<div id="game-container">
+    <div id="diagnostic-panel">
+        <span class="label">Storage Engine</span>
+        <canvas id="visualizer"></canvas>
+        <div id="stream-status" class="label" style="color: #666; margin-top: 5px;">Storage: Initializing</div>
+    </div>
+
+    <div id="audio-overlay" onclick="enableAudio()">
+        <h1>GEOMETRY DASH</h1>
+        <button class="btn">ACTIVATE ENGINE</button>
+        <p style="margin-top: 15px; color: #888; font-size: 11px;">Persistent Browser Storage Enabled</p>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui-layer">
+        <div id="main-menu" class="menu hidden">
+            <h1>DASHLANDS</h1>
+            <div class="level-select">
+
+                <div class="level-card" id="card-0" onclick="startGame(0)">
+                    <div class="saved-badge">SAVED</div>
+                    <strong>1-1: Payload</strong><br><small>Easy Mode</small>
+                </div>
+                <div class="level-card" id="card-1" onclick="startGame(1)">
+                    <div class="saved-badge">SAVED</div>
+                    <strong>1-2: Beast Mode</strong><br><small>Normal</small>
+                </div>
+                <div class="level-card" id="card-2" onclick="startGame(2)">
+                    <div class="saved-badge">SAVED</div>
+                    <strong>1-3: Machina</strong><br><small>Normal</small>
+                </div>
+            </div>
+            
+            <input type="file" id="music-upload" accept="audio/*" class="hidden" onchange="handleMusicUpload(this)">
+            <button class="btn upload-btn" onclick="document.getElementById('music-upload').click()">UPLOAD & SAVE MUSIC (MP3)</button>
+            <div id="loading-msg" style="font-size: 10px; color: #666; margin-top: 10px;">Select a level. Music will be saved to your browser.</div>
+        </div>
+
+
+        <div id="death-screen" class="menu hidden">
+            <h2 style="color: #ff4444; margin: 0 0 10px 0;">CRASHED</h2>
+            <button class="btn" onclick="retryLevel()">Try Again</button>
+            <button class="btn" style="background:#444;" onclick="showMenu()">Map</button>
+        </div>
+        
+        <div id="win-screen" class="menu hidden">
+            <h2 style="color: var(--gd-green);">LEVEL COMPLETE</h2>
+            <button class="btn" onclick="showMenu()">Back</button>
+        </div>
+    </div>
+
+    <div id="hud" class="hidden">
+        <div class="progress-bar"><div id="progress-fill"></div></div>
+    </div>
+</div>
+
+<script>
+/**
+
+ * GEOMETRY DASH WORLD - PERSISTENT STORAGE VERSION
+ * Uses IndexedDB to save audio blobs locally in the browser.
+ */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const vizCanvas = document.getElementById('visualizer');
+const vizCtx = vizCanvas.getContext('2d');
+const streamStatus = document.getElementById('stream-status');
+
+// --- Balanced Physics ---
+const GRAVITY = 0.75;
+const JUMP_FORCE = -11.5;
+const SPEED = 6.2;
+
+// --- IndexedDB Manager ---
+let db;
+const DB_NAME = "GD_World_Storage";
+const STORE_NAME = "Audio_Vault";
+
+
+function initDB() {
+    return new Promise((resolve) => {
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = (e) => {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME);
+            }
+        };
+        request.onsuccess = (e) => {
+            db = e.target.result;
+            streamStatus.innerText = "Storage: Ready";
+            checkSavedLevels();
+            resolve();
+        };
+    });
+}
+
+function saveAudio(id, blob) {
+
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    store.put(blob, id);
+    checkSavedLevels();
+}
+
+function getAudio(id) {
+    return new Promise((resolve) => {
+        const transaction = db.transaction(STORE_NAME, "readonly");
+        const store = transaction.objectStore(STORE_NAME);
+        const request = store.get(id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+    });
+}
+
+async function checkSavedLevels() {
+    for (let i = 0; i < 3; i++) {
+        const saved = await getAudio("level_" + i);
+
+        const badge = document.querySelector(`#card-${i} .saved-badge`);
+        if (saved) badge.style.display = "block";
+    }
+}
+
+// --- Audio Engine ---
+let audioCtx, masterGain, analyser, dataArray;
+let isAudioActive = false;
+let currentAudioNode = null;
+let activeBuffer = null;
+
+const LEVELS = [
+    { id: "level_0", name: "Payload", color: "#0088ff", length: 11000, 
+      url: "https://archive.org",
+      data: [{x:800, y:-40, type:'spike'}, {x:1400, y:-40, type:'spike'}, {x:2000, y:-40, type:'block'}] },
+    { id: "level_1", name: "Beast Mode", color: "#22ff22", length: 13000, 
+      url: "https://archive.org",
+      data: [{x:600, y:-40, type:'spike'}, {x:1200, y:-40, type:'spike'}] },
+    { id: "level_2", name: "Machina", color: "#ff0088", length: 14000, 
+
+      url: "https://archive.org",
+      data: [{x:800, y:-40, type:'spike'}, {x:1600, y:-40, type:'spike'}] }
+];
+
+async function enableAudio() {
+    if (isAudioActive) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    dataArray = new Uint8Array(analyser.frequencyBinCount);
+    
+    masterGain.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    
+    await initDB();
+    
+    audioCtx.resume().then(() => {
+        isAudioActive = true;
+
+        document.getElementById('audio-overlay').classList.add('hidden');
+        document.getElementById('main-menu').classList.remove('hidden');
+        drawVisualizer();
+        startSynthLoop();
+    });
+}
+
+function handleMusicUpload(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        const arrayBuffer = e.target.result;
+        // Save to DB (Save to whatever level is currently active or next played)
+        const blob = new Blob([arrayBuffer]);
+        saveAudio("level_" + currentLevelIdx, blob);
+        streamStatus.innerText = "Storage: Saved File";
+        alert("Music saved to browser! It will load automatically next time.");
+    };
+
+    reader.readAsArrayBuffer(file);
+}
+
+async function playStream(level) {
+    if (currentAudioNode) { try { currentAudioNode.stop(); } catch(e){} }
+    
+    // 1. Check Storage First
+    const savedBlob = await getAudio(level.id);
+    if (savedBlob) {
+        streamStatus.innerText = "Storage: Local Load";
+        const arrayBuffer = await savedBlob.arrayBuffer();
+        activeBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        playBuffer();
+        return;
+    }
+
+    // 2. Fallback to Stream (Simple Audio tag to avoid complex fetch/cors)
+    streamStatus.innerText = "Storage: Streaming...";
+    const audioTag = new Audio();
+
+    audioTag.crossOrigin = "anonymous";
+    audioTag.src = level.url;
+    const source = audioCtx.createMediaElementSource(audioTag);
+    source.connect(masterGain);
+    audioTag.play().catch(() => {
+        streamStatus.innerText = "Storage: Synth Fallback";
+    });
+    currentAudioNode = audioTag; // Store for pausing
+}
+
+function playBuffer() {
+    const source = audioCtx.createBufferSource();
+    source.buffer = activeBuffer;
+    source.connect(masterGain);
+    source.start(0);
+    currentAudioNode = source;
+}
+
+function playSynth(freq, type, duration, volume) {
+
+    if (!isAudioActive || !audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    g.gain.setValueAtTime(volume, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(); osc.stop(audioCtx.currentTime + duration);
+}
+
+let nextNoteTime = 0;
+function startSynthLoop() {
+    if (isAudioActive) {
+        if (nextNoteTime < audioCtx.currentTime + 0.1) {
+            if (gameState === 'PLAYING' && streamStatus.innerText.includes('Synth')) {
+                playSynth(60, 'sine', 0.15, 0.4);
+                playSynth(440, 'square', 0.05, 0.02);
+
+            }
+            nextNoteTime += 60.0 / 128;
+        }
+    }
+    setTimeout(startSynthLoop, 25);
+}
+
+function drawVisualizer() {
+    requestAnimationFrame(drawVisualizer);
+    if (!isAudioActive) return;
+    analyser.getByteTimeDomainData(dataArray);
+    vizCtx.fillStyle = '#111';
+    vizCtx.fillRect(0,0,vizCanvas.width, vizCanvas.height);
+    vizCtx.strokeStyle = '#00ffff';
+    vizCtx.lineWidth = 2;
+    vizCtx.beginPath();
+    let sw = vizCanvas.width / dataArray.length;
+    let x = 0;
+    for(let i=0; i<dataArray.length; i++) {
+
+        let y = (dataArray[i]/128.0) * (vizCanvas.height/2);
+        if(i===0) vizCtx.moveTo(x,y); else vizCtx.lineTo(x,y);
+        x += sw;
+    }
+    vizCtx.stroke();
+}
+
+// --- Optimized Game Loop ---
+let gameState = 'MENU';
+let currentLevelIdx = 0;
+let animationId;
+
+const game = {
+    player: { x: 100, y: 0, w: 32, h: 32, vy: 0, rotation: 0, grounded: false },
+    cameraX: 0, levelData: [], groundY: 0, length: 0
+};
+
+function startGame(idx) {
+    currentLevelIdx = idx;
+
+    gameState = 'PLAYING';
+    game.length = LEVELS[idx].length;
+    game.player.x = 100; game.player.vy = 0; game.cameraX = 0;
+    game.levelData = LEVELS[idx].data;
+    updateDims();
+    game.player.y = game.groundY - game.player.h;
+    
+    document.getElementById('main-menu').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('death-screen').classList.add('hidden');
+    
+    playStream(LEVELS[idx]);
+    if (!animationId) loop();
+}
+
+function showMenu() {
+    if (currentAudioNode && currentAudioNode.pause) currentAudioNode.pause();
+    if (currentAudioNode && currentAudioNode.stop) try { currentAudioNode.stop(); } catch(e){}
+    gameState = 'MENU';
+
+    document.getElementById('main-menu').classList.remove('hidden');
+    document.getElementById('death-screen').classList.add('hidden');
+    document.getElementById('win-screen').classList.add('hidden');
+    document.getElementById('hud').classList.add('hidden');
+}
+
+function retryLevel() { startGame(currentLevelIdx); }
+
+let isPressing = false;
+window.addEventListener('mousedown', () => isPressing = true);
+window.addEventListener('mouseup', () => isPressing = false);
+window.addEventListener('touchstart', (e) => { e.preventDefault(); isPressing = true; }, {passive:false});
+window.addEventListener('touchend', () => isPressing = false);
+window.addEventListener('keydown', (e) => { if(e.code==='Space') isPressing = true; });
+window.addEventListener('keyup', (e) => { if(e.code==='Space') isPressing = false; });
+
+function updateDims() {
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+
+    game.groundY = canvas.height * 0.75;
+}
+
+function update() {
+    if (gameState !== 'PLAYING') return;
+    game.player.x += SPEED;
+    game.cameraX = game.player.x - 150;
+    
+    game.player.vy += GRAVITY;
+    if (isPressing && game.player.grounded) {
+        game.player.vy = JUMP_FORCE;
+        game.player.grounded = false;
+        playSynth(400, 'square', 0.05, 0.03); 
+    }
+    
+    if(!game.player.grounded) game.player.rotation += 0.15;
+    else game.player.rotation = Math.round(game.player.rotation / (Math.PI/2)) * (Math.PI/2);
+    
+    game.player.y += game.player.vy;
+
+    if (game.player.y + game.player.h > game.groundY) {
+        game.player.y = game.groundY - game.player.h;
+        game.player.vy = 0; game.player.grounded = true;
+    } else game.player.grounded = false;
+
+    game.levelData.forEach(obj => {
+        const ox = obj.x; const oy = game.groundY + obj.y;
+        if (game.player.x < ox+25 && game.player.x+30 > ox && game.player.y < oy+25 && game.player.y+32 > oy) {
+            gameState = 'DEAD';
+            if (currentAudioNode && currentAudioNode.pause) currentAudioNode.pause();
+            if (currentAudioNode && currentAudioNode.stop) try { currentAudioNode.stop(); } catch(e){}
+            playSynth(80, 'sawtooth', 0.4, 0.1);
+            document.getElementById('death-screen').classList.remove('hidden');
+        }
+    });
+    
+    document.getElementById('progress-fill').style.width = (game.player.x/game.length)*100 + "%";
+    if (game.player.x > game.length) {
+        gameState = 'WIN';
+
+        if (currentAudioNode && currentAudioNode.pause) currentAudioNode.pause();
+        if (currentAudioNode && currentAudioNode.stop) try { currentAudioNode.stop(); } catch(e){}
+        document.getElementById('win-screen').classList.remove('hidden');
+    }
+}
+
+function draw() {
+    updateDims();
+    ctx.fillStyle = '#050505';
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+    
+    ctx.save(); ctx.translate(-game.cameraX, 0);
+    game.levelData.forEach(obj => {
+        ctx.fillStyle = '#ff4444';
+        const ox = obj.x; const oy = game.groundY + obj.y;
+        ctx.beginPath(); ctx.moveTo(ox, oy+30); ctx.lineTo(ox+30, oy+30); ctx.lineTo(ox+15, oy); ctx.fill();
+    });
+    
+    ctx.save();
+
+    ctx.translate(game.player.x + 16, game.player.y + 16);
+    ctx.rotate(game.player.rotation);
+    ctx.fillStyle = '#00ffff'; ctx.fillRect(-16, -16, 32, 32);
+    ctx.restore();
+    ctx.restore();
+    
+    ctx.fillStyle = '#111'; ctx.fillRect(0, game.groundY, canvas.width, canvas.height - game.groundY);
+    ctx.strokeStyle = LEVELS[currentLevelIdx].color;
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, game.groundY); ctx.lineTo(canvas.width, game.groundY); ctx.stroke();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+updateDims(); draw();
+window.addEventListener('resize', draw);
+</script>
+</body>
+</html>
+
+
